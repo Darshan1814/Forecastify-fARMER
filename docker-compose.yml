@@ -1,0 +1,72 @@
+services:
+  # ==============================================
+  # Forecastify Application
+  # ==============================================
+  forecastify:
+    build: .
+    image: forecastify:latest
+    container_name: forecastify-app
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env.local
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - forecastify-net
+
+  # ==============================================
+  # Prometheus — Metrics Collection
+  # ==============================================
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+    restart: unless-stopped
+    depends_on:
+      forecastify:
+        condition: service_healthy
+    networks:
+      - forecastify-net
+
+  # ==============================================
+  # Grafana — Dashboards & Visualization
+  # ==============================================
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=forecastify
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    networks:
+      - forecastify-net
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  forecastify-net:
+    driver: bridge
